@@ -5,17 +5,444 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SSR-Sevilla — Panel de Coordinación</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>[x-cloak]{display:none!important}</style>
 </head>
-<body class="bg-gray-50 min-h-screen flex items-center justify-center">
-  <div class="text-center max-w-md px-6">
-    <div class="text-6xl mb-4">📋</div>
-    <h1 class="text-2xl font-bold text-gray-800 mb-2">Panel de Coordinación</h1>
-    <p class="text-gray-500 mb-1">En desarrollo — Sprint 4</p>
-    <p class="text-gray-400 text-sm mb-6">
-      Aquí el coordinador de la oficina SAE podrá validar entidades,
-      revisar recursos pendientes y gestionar avisos de caducidad.
-    </p>
-    <a href="../../README.md" class="text-blue-600 hover:underline text-sm">← Ver README del proyecto</a>
+<body class="bg-slate-100 min-h-screen font-sans" x-data="coordinador()" x-init="init()" x-cloak>
+
+<div class="flex min-h-screen">
+
+  <!-- Sidebar -->
+  <aside class="w-56 bg-gray-900 text-white flex-shrink-0 hidden md:flex flex-col">
+    <div class="px-5 py-5 border-b border-gray-700">
+      <p class="font-bold text-sm">SSR-Sevilla</p>
+      <p class="text-gray-400 text-xs mt-0.5">Panel de Coordinación</p>
+    </div>
+    <nav class="flex-1 px-3 py-4 space-y-1">
+      <button @click="vista = 'dashboard'"
+        :class="vista === 'dashboard' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-white'"
+        class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2">
+        <span>📊</span> Dashboard
+      </button>
+      <button @click="vista = 'entidades'; cargarEntidades()"
+        :class="vista === 'entidades' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-white'"
+        class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2">
+        <span>🏢</span> Entidades
+        <span x-show="stats.entidades_pendientes > 0" class="ml-auto bg-orange-500 text-white text-xs px-1.5 py-0.5 rounded-full" x-text="stats.entidades_pendientes"></span>
+      </button>
+      <button @click="vista = 'busquedas'; cargarBusquedas()"
+        :class="vista === 'busquedas' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-white'"
+        class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors flex items-center gap-2">
+        <span>🔍</span> Búsquedas
+      </button>
+    </nav>
+    <div class="px-4 py-4 border-t border-gray-700 space-y-2">
+      <a href="../tecnicos/" class="block text-gray-400 hover:text-white text-xs">→ Buscador técnicos</a>
+      <a href="../entidad/" class="block text-gray-400 hover:text-white text-xs">→ Portal entidades</a>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- Top bar móvil -->
+    <header class="md:hidden bg-gray-900 text-white px-4 py-3 flex items-center justify-between">
+      <p class="font-bold text-sm">SSR-Sevilla · Coordinación</p>
+      <div class="flex gap-2">
+        <button @click="vista = 'dashboard'" :class="vista==='dashboard'?'text-white':'text-gray-400'" class="text-xs px-2 py-1 rounded">Dashboard</button>
+        <button @click="vista = 'entidades'; cargarEntidades()" :class="vista==='entidades'?'text-white':'text-gray-400'" class="text-xs px-2 py-1 rounded">Entidades</button>
+        <button @click="vista = 'busquedas'; cargarBusquedas()" :class="vista==='busquedas'?'text-white':'text-gray-400'" class="text-xs px-2 py-1 rounded">Búsquedas</button>
+      </div>
+    </header>
+
+    <main class="flex-1 p-6 overflow-y-auto">
+
+      <!-- ── DASHBOARD ── -->
+      <div x-show="vista === 'dashboard'">
+        <h1 class="text-xl font-bold text-slate-800 mb-6">Dashboard</h1>
+
+        <!-- Métricas -->
+        <div class="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-1">Servicios SILA</p>
+            <p class="text-4xl font-black text-blue-600" x-text="stats.servicios ?? '—'"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-1">Etiquetas</p>
+            <p class="text-4xl font-black text-indigo-600" x-text="stats.etiquetas ?? '—'"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-1">Entidades registradas</p>
+            <p class="text-4xl font-black text-slate-700" x-text="stats.entidades ?? '—'"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5" :class="stats.entidades_pendientes > 0 ? 'border-orange-300' : ''">
+            <p class="text-xs uppercase tracking-wide mb-1" :class="stats.entidades_pendientes > 0 ? 'text-orange-500' : 'text-slate-400'">Pendientes revisión</p>
+            <p class="text-4xl font-black" :class="stats.entidades_pendientes > 0 ? 'text-orange-500' : 'text-slate-700'" x-text="stats.entidades_pendientes ?? '—'"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-1">Recursos activos</p>
+            <p class="text-4xl font-black text-green-600" x-text="stats.recursos ?? '—'"></p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-1">Búsquedas (7 días)</p>
+            <p class="text-4xl font-black text-teal-600" x-text="stats.busquedas_7dias ?? '—'"></p>
+          </div>
+        </div>
+
+        <!-- Pendientes de revisión -->
+        <div x-show="entidadesPendientes.length > 0">
+          <h2 class="text-base font-semibold text-slate-700 mb-3 flex items-center gap-2">
+            <span class="bg-orange-500 text-white text-xs px-2 py-0.5 rounded-full" x-text="entidadesPendientes.length"></span>
+            Entidades pendientes de revisión
+          </h2>
+          <div class="bg-white rounded-xl border border-orange-200 shadow-sm overflow-hidden">
+            <table class="w-full text-sm">
+              <thead class="bg-orange-50 text-orange-700 text-xs uppercase tracking-wide">
+                <tr>
+                  <th class="text-left px-4 py-3">Entidad</th>
+                  <th class="text-left px-4 py-3 hidden sm:table-cell">Municipio</th>
+                  <th class="text-left px-4 py-3">Estado</th>
+                  <th class="px-4 py-3"></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="e in entidadesPendientes" :key="e.id">
+                  <tr class="hover:bg-slate-50">
+                    <td class="px-4 py-3 font-medium text-slate-800">
+                      <p x-text="e.nombre"></p>
+                      <p class="text-xs text-slate-400" x-text="e.tipo"></p>
+                    </td>
+                    <td class="px-4 py-3 text-slate-500 hidden sm:table-cell" x-text="e.municipio"></td>
+                    <td class="px-4 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="colorEstado(e.estado)" x-text="e.estado.replace(/_/g,' ')"></span>
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                      <button @click="abrirDetalle(e); vista='entidades'" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 px-3 py-1 rounded-full">Ver →</button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div x-show="entidadesPendientes.length === 0 && !cargandoStats" class="mt-4 text-center py-8 text-slate-400">
+          <p class="text-3xl mb-2">✅</p>
+          <p class="text-sm">No hay entidades pendientes de revisión.</p>
+        </div>
+      </div>
+
+      <!-- ── ENTIDADES ── -->
+      <div x-show="vista === 'entidades'" class="flex gap-6">
+
+        <!-- Lista -->
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between mb-4">
+            <h1 class="text-xl font-bold text-slate-800">Entidades</h1>
+            <select x-model="filtroEstado" class="text-sm border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Todos los estados</option>
+              <option>Pendiente_alta</option>
+              <option>Pendiente_revision</option>
+              <option>Validado</option>
+              <option>Aviso1</option>
+              <option>Aviso2</option>
+              <option>AvisoUrgente</option>
+              <option>Caducado</option>
+              <option>Bloqueado</option>
+            </select>
+          </div>
+
+          <div x-show="cargandoEntidades" class="text-center py-12 text-slate-400 animate-pulse text-sm">Cargando entidades…</div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide border-b border-slate-200">
+                <tr>
+                  <th class="text-left px-4 py-3">Entidad</th>
+                  <th class="text-left px-4 py-3 hidden lg:table-cell">Municipio</th>
+                  <th class="text-left px-4 py-3">Estado</th>
+                  <th class="text-center px-4 py-3 hidden sm:table-cell">Recursos</th>
+                  <th class="px-4 py-3"></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="e in entidadesFiltradas" :key="e.id">
+                  <tr class="hover:bg-slate-50 cursor-pointer" @click="abrirDetalle(e)">
+                    <td class="px-4 py-3">
+                      <p class="font-medium text-slate-800" x-text="e.nombre"></p>
+                      <p class="text-xs text-slate-400" x-text="e.tipo"></p>
+                    </td>
+                    <td class="px-4 py-3 text-slate-500 hidden lg:table-cell" x-text="e.municipio"></td>
+                    <td class="px-4 py-3">
+                      <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="colorEstado(e.estado)" x-text="e.estado.replace(/_/g,' ')"></span>
+                    </td>
+                    <td class="px-4 py-3 text-center text-slate-500 hidden sm:table-cell" x-text="e.num_recursos"></td>
+                    <td class="px-4 py-3 text-right text-slate-300">›</td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Drawer detalle -->
+        <div x-show="entidadDetalle" class="w-80 flex-shrink-0">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden sticky top-0">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 class="font-semibold text-slate-800 text-sm truncate" x-text="entidadDetalle?.nombre"></h3>
+              <button @click="entidadDetalle = null" class="text-slate-400 hover:text-slate-600 ml-2">✕</button>
+            </div>
+
+            <div class="px-5 py-4 space-y-4 max-h-[80vh] overflow-y-auto">
+              <!-- Info -->
+              <div class="space-y-1 text-sm">
+                <p><span class="text-slate-400">Tipo:</span> <span x-text="entidadDetalle?.tipo"></span></p>
+                <p><span class="text-slate-400">Municipio:</span> <span x-text="entidadDetalle?.municipio"></span></p>
+                <p x-show="entidadDetalle?.email"><span class="text-slate-400">Email:</span> <span x-text="entidadDetalle?.email"></span></p>
+                <p x-show="entidadDetalle?.oficina"><span class="text-slate-400">Oficina:</span> <span x-text="entidadDetalle?.oficina"></span></p>
+              </div>
+
+              <!-- Contactos -->
+              <div x-show="entidadDetalle?.contactos?.length">
+                <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Contacto principal</p>
+                <template x-for="c in entidadDetalle?.contactos?.filter(c=>c.es_principal)" :key="c.id">
+                  <div class="text-sm">
+                    <p class="font-medium" x-text="c.nombre"></p>
+                    <p class="text-slate-400 text-xs" x-text="c.cargo"></p>
+                    <p class="text-slate-500 text-xs" x-text="c.email"></p>
+                  </div>
+                </template>
+              </div>
+
+              <!-- Recursos -->
+              <div x-show="entidadDetalle?.recursos?.length">
+                <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Recursos (<span x-text="entidadDetalle?.recursos?.filter(r=>r.activo).length"></span> activos)</p>
+                <div class="space-y-1">
+                  <template x-for="r in entidadDetalle?.recursos" :key="r.id">
+                    <div class="flex items-center gap-2 text-xs" :class="!r.activo ? 'opacity-40' : ''">
+                      <span :class="r.activo ? 'text-green-500' : 'text-slate-400'">●</span>
+                      <span x-text="r.nombre" class="truncate"></span>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- Cambiar estado -->
+              <div class="border-t border-slate-100 pt-4">
+                <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">Cambiar estado</p>
+                <div class="space-y-2">
+                  <select x-model="nuevoEstado" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">— selecciona —</option>
+                    <option>Validado</option>
+                    <option>Pendiente_revision</option>
+                    <option>Aviso1</option>
+                    <option>Aviso2</option>
+                    <option>AvisoUrgente</option>
+                    <option>Caducado</option>
+                    <option>Bloqueado</option>
+                  </select>
+                  <textarea x-model="notasEstado" placeholder="Notas internas (opcional)…" rows="2"
+                    class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"></textarea>
+                  <button
+                    @click="cambiarEstado()"
+                    :disabled="!nuevoEstado || guardandoEstado"
+                    class="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-medium py-2 rounded-lg">
+                    <span x-show="!guardandoEstado">Aplicar cambio</span>
+                    <span x-show="guardandoEstado">Guardando…</span>
+                  </button>
+                  <div x-show="flashEstado" class="text-xs text-center" :class="flashEstado?.tipo==='ok'?'text-green-600':'text-red-600'" x-text="flashEstado?.msg"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ── BÚSQUEDAS ── -->
+      <div x-show="vista === 'busquedas'">
+        <h1 class="text-xl font-bold text-slate-800 mb-4">Historial de búsquedas</h1>
+
+        <!-- Estadísticas rápidas -->
+        <div x-show="busquedas.length > 0" class="grid grid-cols-3 gap-3 mb-6">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <p class="text-2xl font-black text-green-600" x-text="pctCapa('etiqueta') + '%'"></p>
+            <p class="text-xs text-slate-400 mt-1">Resueltas por etiqueta</p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <p class="text-2xl font-black text-blue-600" x-text="pctCapa('fts') + '%'"></p>
+            <p class="text-xs text-slate-400 mt-1">Resueltas por FTS</p>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 text-center">
+            <p class="text-2xl font-black text-red-500" x-text="pctCapa('ninguna') + '%'"></p>
+            <p class="text-xs text-slate-400 mt-1">Sin resultados</p>
+          </div>
+        </div>
+
+        <div x-show="cargandoBusquedas" class="text-center py-12 text-slate-400 animate-pulse text-sm">Cargando búsquedas…</div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide border-b border-slate-200">
+              <tr>
+                <th class="text-left px-4 py-3">Consulta</th>
+                <th class="text-left px-4 py-3">Capa</th>
+                <th class="text-center px-4 py-3 hidden sm:table-cell">Resultados</th>
+                <th class="text-center px-4 py-3 hidden md:table-cell">ms</th>
+                <th class="text-left px-4 py-3 hidden lg:table-cell">Fecha</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <template x-for="(b, i) in busquedas" :key="i">
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-2.5 font-medium text-slate-700" x-text="b.consulta"></td>
+                  <td class="px-4 py-2.5">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="colorCapa(b.capa_resolucion)" x-text="b.capa_resolucion ?? '—'"></span>
+                  </td>
+                  <td class="px-4 py-2.5 text-center text-slate-500 hidden sm:table-cell" x-text="b.num_resultados"></td>
+                  <td class="px-4 py-2.5 text-center text-slate-400 hidden md:table-cell" x-text="b.duracion_ms"></td>
+                  <td class="px-4 py-2.5 text-slate-400 text-xs hidden lg:table-cell" x-text="b.timestamp"></td>
+                </tr>
+              </template>
+              <tr x-show="busquedas.length === 0 && !cargandoBusquedas">
+                <td colspan="5" class="text-center py-12 text-slate-400">No hay búsquedas registradas aún.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </main>
   </div>
+</div>
+
+  <script>
+    const API = 'https://ssr-sevilla-api.saesevilla.workers.dev'
+
+    function coordinador() {
+      return {
+        vista: 'dashboard',
+        stats: {},
+        cargandoStats: true,
+        entidades: [],
+        entidadesPendientes: [],
+        cargandoEntidades: false,
+        filtroEstado: '',
+        entidadDetalle: null,
+        nuevoEstado: '',
+        notasEstado: '',
+        guardandoEstado: false,
+        flashEstado: null,
+        busquedas: [],
+        cargandoBusquedas: false,
+
+        get entidadesFiltradas() {
+          if (!this.filtroEstado) return this.entidades
+          return this.entidades.filter(e => e.estado === this.filtroEstado)
+        },
+
+        async init() {
+          await this.cargarStats()
+          await this.cargarEntidades()
+        },
+
+        async cargarStats() {
+          this.cargandoStats = true
+          try {
+            this.stats = await fetch(`${API}/api/coordinador/stats`).then(r => r.json())
+          } finally {
+            this.cargandoStats = false
+          }
+        },
+
+        async cargarEntidades() {
+          this.cargandoEntidades = true
+          try {
+            this.entidades = await fetch(`${API}/api/coordinador/entidades`).then(r => r.json())
+            this.entidadesPendientes = this.entidades.filter(e =>
+              e.estado === 'Pendiente_alta' || e.estado === 'Pendiente_revision'
+            )
+          } finally {
+            this.cargandoEntidades = false
+          }
+        },
+
+        async abrirDetalle(e) {
+          this.entidadDetalle = e
+          this.nuevoEstado = ''
+          this.notasEstado = ''
+          this.flashEstado = null
+          try {
+            const det = await fetch(`${API}/api/coordinador/entidades/${e.id}`).then(r => r.json())
+            this.entidadDetalle = det
+          } catch {}
+        },
+
+        async cambiarEstado() {
+          if (!this.nuevoEstado) return
+          this.guardandoEstado = true
+          this.flashEstado = null
+          try {
+            const res = await fetch(`${API}/api/coordinador/entidades/${this.entidadDetalle.id}/estado`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ estado: this.nuevoEstado, notas: this.notasEstado }),
+            })
+            if (!res.ok) throw new Error()
+            this.entidadDetalle.estado = this.nuevoEstado
+            const idx = this.entidades.findIndex(e => e.id === this.entidadDetalle.id)
+            if (idx >= 0) this.entidades[idx].estado = this.nuevoEstado
+            this.entidadesPendientes = this.entidades.filter(e =>
+              e.estado === 'Pendiente_alta' || e.estado === 'Pendiente_revision'
+            )
+            this.stats.entidades_pendientes = this.entidadesPendientes.length
+            this.nuevoEstado = ''
+            this.flashEstado = { tipo: 'ok', msg: 'Estado actualizado correctamente.' }
+          } catch {
+            this.flashEstado = { tipo: 'err', msg: 'Error al actualizar el estado.' }
+          } finally {
+            this.guardandoEstado = false
+            setTimeout(() => this.flashEstado = null, 3000)
+          }
+        },
+
+        async cargarBusquedas() {
+          this.cargandoBusquedas = true
+          try {
+            this.busquedas = await fetch(`${API}/api/coordinador/busquedas`).then(r => r.json())
+          } finally {
+            this.cargandoBusquedas = false
+          }
+        },
+
+        pctCapa(capa) {
+          if (!this.busquedas.length) return 0
+          const n = this.busquedas.filter(b => b.capa_resolucion === capa).length
+          return Math.round((n / this.busquedas.length) * 100)
+        },
+
+        colorEstado(estado) {
+          const map = {
+            Validado: 'bg-green-100 text-green-700',
+            Pendiente_alta: 'bg-yellow-100 text-yellow-700',
+            Pendiente_revision: 'bg-yellow-100 text-yellow-700',
+            Aviso1: 'bg-orange-100 text-orange-700',
+            Aviso2: 'bg-orange-100 text-orange-700',
+            AvisoUrgente: 'bg-red-100 text-red-700',
+            Caducado: 'bg-slate-100 text-slate-500',
+            Bloqueado: 'bg-slate-100 text-slate-500',
+          }
+          return map[estado] ?? 'bg-slate-100 text-slate-500'
+        },
+
+        colorCapa(capa) {
+          return capa === 'etiqueta' ? 'bg-green-100 text-green-700'
+               : capa === 'fts'     ? 'bg-blue-100 text-blue-700'
+               : capa === 'ninguna' ? 'bg-red-100 text-red-700'
+               :                     'bg-slate-100 text-slate-500'
+        },
+      }
+    }
+  </script>
 </body>
 </html>

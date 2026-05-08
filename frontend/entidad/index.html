@@ -5,17 +5,375 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SSR-Sevilla — Portal de Entidades</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>[x-cloak]{display:none!important}</style>
 </head>
-<body class="bg-gray-50 min-h-screen flex items-center justify-center">
-  <div class="text-center max-w-md px-6">
-    <div class="text-6xl mb-4">🏗️</div>
-    <h1 class="text-2xl font-bold text-gray-800 mb-2">Portal de Entidades</h1>
-    <p class="text-gray-500 mb-1">En desarrollo — Sprint 3</p>
-    <p class="text-gray-400 text-sm mb-6">
-      Aquí las entidades externas (ayuntamientos, academias, asociaciones)
-      podrán actualizar sus recursos formativos mediante su token de acceso.
-    </p>
-    <a href="../../README.md" class="text-blue-600 hover:underline text-sm">← Ver README del proyecto</a>
+<body class="bg-slate-50 min-h-screen font-sans" x-data="portal()" x-init="init()" x-cloak>
+
+  <!-- Header -->
+  <header class="bg-[#14532d] text-white shadow-lg">
+    <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold">SSR-Sevilla · Portal de Entidades</h1>
+        <p class="text-green-200 text-xs">Sistema Satélite de Recursos · SAE Sevilla</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span x-show="entidad" class="text-green-200 text-sm" x-text="entidad?.nombre"></span>
+        <button x-show="entidad" @click="cerrarSesion()" class="bg-green-800 hover:bg-green-700 text-white text-xs px-3 py-1.5 rounded">Cerrar sesión</button>
+        <a href="../tecnicos/" class="text-green-200 hover:text-white text-xs underline">← Buscador</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Pantalla de acceso -->
+  <div x-show="!entidad" class="max-w-md mx-auto mt-20 px-4">
+    <div class="bg-white rounded-2xl shadow-lg p-8">
+      <div class="text-5xl text-center mb-4">🏢</div>
+      <h2 class="text-2xl font-bold text-slate-800 text-center mb-1">Acceso de Entidades</h2>
+      <p class="text-slate-400 text-sm text-center mb-6">Introduce tu token de acceso para gestionar los recursos de tu entidad.</p>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Token de acceso</label>
+          <input
+            type="text"
+            x-model="tokenInput"
+            @keydown.enter="acceder()"
+            placeholder="550e8400-e29b-41d4-a716-..."
+            class="w-full border border-slate-300 rounded-lg px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+          >
+        </div>
+
+        <div x-show="errorAcceso" class="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2" x-text="errorAcceso"></div>
+
+        <button
+          @click="acceder()"
+          :disabled="cargandoAcceso"
+          class="w-full bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors"
+        >
+          <span x-show="!cargandoAcceso">Acceder</span>
+          <span x-show="cargandoAcceso">Verificando…</span>
+        </button>
+      </div>
+
+      <div class="mt-6 pt-6 border-t border-slate-100">
+        <p class="text-xs text-slate-400 text-center mb-3">Token de prueba (Academia Forma+ Sevilla):</p>
+        <button @click="tokenInput = '550e8400-e29b-41d4-a716-446655440002'" class="w-full text-xs font-mono bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 px-3 py-2 rounded-lg text-left">
+          550e8400-e29b-41d4-a716-446655440002
+        </button>
+      </div>
+    </div>
   </div>
+
+  <!-- Dashboard de entidad -->
+  <div x-show="entidad" class="max-w-4xl mx-auto px-4 py-8">
+
+    <!-- Card info entidad -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 mb-6 flex flex-wrap items-center gap-4">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-xl font-bold text-slate-800" x-text="entidad?.nombre"></h2>
+          <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700" x-text="entidad?.tipo"></span>
+          <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="colorEstado(entidad?.estado)" x-text="entidad?.estado?.replace(/_/g,' ')"></span>
+        </div>
+        <p class="text-slate-500 text-sm mt-1" x-text="entidad?.municipio + (entidad?.email ? ' · ' + entidad?.email : '')"></p>
+      </div>
+      <button
+        @click="abrirFormulario(null)"
+        class="bg-green-700 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium"
+      >
+        + Nuevo recurso
+      </button>
+    </div>
+
+    <!-- Notificación flash -->
+    <div x-show="flash" x-transition class="mb-4 px-4 py-3 rounded-lg text-sm font-medium"
+         :class="flash?.tipo === 'ok' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'"
+         x-text="flash?.msg">
+    </div>
+
+    <!-- Lista de recursos -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="font-semibold text-slate-700">
+          Mis recursos
+          <span class="ml-1 text-slate-400 font-normal text-sm" x-text="'(' + recursos.length + ')'"></span>
+        </h3>
+      </div>
+
+      <div x-show="cargandoRecursos" class="py-12 text-center text-slate-400 text-sm animate-pulse">Cargando recursos…</div>
+
+      <div x-show="!cargandoRecursos && recursos.length === 0" class="py-12 text-center text-slate-400">
+        <p class="text-4xl mb-3">📭</p>
+        <p class="font-medium text-slate-500">Aún no tienes recursos registrados</p>
+        <p class="text-sm mt-1">Pulsa "Nuevo recurso" para añadir el primero.</p>
+      </div>
+
+      <div class="divide-y divide-slate-100">
+        <template x-for="r in recursos" :key="r.id">
+          <div class="px-5 py-4 flex items-start justify-between gap-4" :class="!r.activo ? 'opacity-50' : ''">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="font-medium text-slate-800" x-text="r.nombre"></p>
+                <span x-show="!r.activo" class="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">Baja</span>
+              </div>
+              <div class="flex flex-wrap gap-3 mt-1 text-xs text-slate-500">
+                <span x-text="r.modalidad"></span>
+                <span x-show="r.duracion_horas" x-text="'· ' + r.duracion_horas + 'h'"></span>
+                <span :class="r.gratuito ? 'text-green-600' : 'text-orange-500'" x-text="r.gratuito ? '✓ Gratuito' : 'De pago'"></span>
+                <span x-show="r.servicios_vinculados" class="text-slate-400" x-text="'→ ' + r.servicios_vinculados"></span>
+              </div>
+              <p x-show="r.descripcion" class="text-xs text-slate-400 mt-1 line-clamp-2" x-text="r.descripcion"></p>
+            </div>
+            <div x-show="r.activo" class="flex gap-2 flex-shrink-0">
+              <button @click="abrirFormulario(r)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg">Editar</button>
+              <button @click="confirmarBaja(r)" class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg">Dar de baja</button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Modal formulario recurso -->
+  <div x-show="modalAbierto" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" @click.self="modalAbierto = false">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+      <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="font-bold text-slate-800 text-lg" x-text="editando ? 'Editar recurso' : 'Nuevo recurso'"></h3>
+        <button @click="modalAbierto = false" class="text-slate-400 hover:text-slate-600 text-xl leading-none">✕</button>
+      </div>
+
+      <form @submit.prevent="guardarRecurso()" class="px-6 py-5 space-y-4">
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Nombre <span class="text-red-500">*</span></label>
+          <input type="text" x-model="form.nombre" required
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Descripción</label>
+          <textarea x-model="form.descripcion" rows="3"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Modalidad</label>
+            <select x-model="form.modalidad" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+              <option>Presencial</option>
+              <option>Online</option>
+              <option>Mixta</option>
+              <option>Sin_modalidad</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Duración (horas)</label>
+            <input type="number" min="1" x-model.number="form.duracion_horas"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Plazas</label>
+            <input type="number" min="1" x-model.number="form.plazas"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" x-model="form.gratuito" class="w-4 h-4 accent-green-600">
+              <span class="text-sm font-medium text-slate-700">Gratuito</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Fecha inicio</label>
+            <input type="date" x-model="form.fecha_inicio"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Fecha fin</label>
+            <input type="date" x-model="form.fecha_fin"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Enlace externo</label>
+          <input type="url" x-model="form.enlace_externo" placeholder="https://…"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
+        </div>
+
+        <div x-show="errorForm" class="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2" x-text="errorForm"></div>
+
+        <div class="flex gap-3 pt-2">
+          <button type="submit" :disabled="guardando"
+            class="flex-1 bg-green-700 hover:bg-green-600 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg text-sm">
+            <span x-show="!guardando" x-text="editando ? 'Guardar cambios' : 'Crear recurso'"></span>
+            <span x-show="guardando">Guardando…</span>
+          </button>
+          <button type="button" @click="modalAbierto = false" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal confirmación baja -->
+  <div x-show="modalBaja" class="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" @click.self="modalBaja = false">
+    <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full">
+      <h3 class="font-bold text-slate-800 text-lg mb-2">¿Dar de baja este recurso?</h3>
+      <p class="text-slate-500 text-sm mb-4">El recurso "<span class="font-medium" x-text="recursoParaBaja?.nombre"></span>" dejará de aparecer en el sistema. Esta acción no se puede deshacer fácilmente.</p>
+      <div class="flex gap-3">
+        <button @click="ejecutarBaja()" :disabled="guardando"
+          class="flex-1 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-medium py-2 rounded-lg text-sm">
+          <span x-show="!guardando">Sí, dar de baja</span>
+          <span x-show="guardando">Procesando…</span>
+        </button>
+        <button @click="modalBaja = false" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = 'https://ssr-sevilla-api.saesevilla.workers.dev'
+
+    function portal() {
+      return {
+        token: '',
+        tokenInput: '',
+        entidad: null,
+        recursos: [],
+        cargandoAcceso: false,
+        cargandoRecursos: false,
+        errorAcceso: '',
+        flash: null,
+        modalAbierto: false,
+        modalBaja: false,
+        editando: null,
+        recursoParaBaja: null,
+        guardando: false,
+        errorForm: '',
+        form: {},
+
+        async init() {
+          // Leer token de URL
+          const params = new URLSearchParams(location.search)
+          const t = params.get('token')
+          if (t) { this.tokenInput = t; await this.acceder() }
+        },
+
+        async acceder() {
+          this.errorAcceso = ''
+          this.cargandoAcceso = true
+          try {
+            const res = await fetch(`${API}/api/entidad?token=${encodeURIComponent(this.tokenInput)}`)
+            if (!res.ok) throw new Error('Token inválido o entidad bloqueada')
+            this.entidad = await res.json()
+            this.token = this.tokenInput
+            await this.cargarRecursos()
+          } catch (e) {
+            this.errorAcceso = e.message
+          } finally {
+            this.cargandoAcceso = false
+          }
+        },
+
+        async cargarRecursos() {
+          this.cargandoRecursos = true
+          try {
+            const res = await fetch(`${API}/api/entidad/recursos?token=${encodeURIComponent(this.token)}`)
+            this.recursos = await res.json()
+          } finally {
+            this.cargandoRecursos = false
+          }
+        },
+
+        abrirFormulario(recurso) {
+          this.editando = recurso
+          this.errorForm = ''
+          this.form = recurso ? {
+            nombre: recurso.nombre,
+            descripcion: recurso.descripcion ?? '',
+            modalidad: recurso.modalidad ?? 'Sin_modalidad',
+            duracion_horas: recurso.duracion_horas ?? '',
+            gratuito: !!recurso.gratuito,
+            plazas: recurso.plazas ?? '',
+            fecha_inicio: recurso.fecha_inicio ?? '',
+            fecha_fin: recurso.fecha_fin ?? '',
+            enlace_externo: recurso.enlace_externo ?? '',
+          } : {
+            nombre: '', descripcion: '', modalidad: 'Presencial',
+            duracion_horas: '', gratuito: true, plazas: '',
+            fecha_inicio: '', fecha_fin: '', enlace_externo: '',
+          }
+          this.modalAbierto = true
+        },
+
+        async guardarRecurso() {
+          this.errorForm = ''
+          if (!this.form.nombre?.trim()) { this.errorForm = 'El nombre es obligatorio'; return }
+          this.guardando = true
+          try {
+            const body = { ...this.form, gratuito: this.form.gratuito ? 1 : 0 }
+            const url = this.editando
+              ? `${API}/api/entidad/recursos/${this.editando.id}?token=${encodeURIComponent(this.token)}`
+              : `${API}/api/entidad/recursos?token=${encodeURIComponent(this.token)}`
+            const res = await fetch(url, {
+              method: this.editando ? 'PUT' : 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            })
+            if (!res.ok) throw new Error((await res.json()).error ?? 'Error al guardar')
+            this.modalAbierto = false
+            await this.cargarRecursos()
+            this.mostrarFlash('ok', this.editando ? 'Recurso actualizado correctamente.' : 'Recurso creado correctamente.')
+          } catch (e) {
+            this.errorForm = e.message
+          } finally {
+            this.guardando = false
+          }
+        },
+
+        confirmarBaja(r) { this.recursoParaBaja = r; this.modalBaja = true },
+
+        async ejecutarBaja() {
+          this.guardando = true
+          try {
+            await fetch(`${API}/api/entidad/recursos/${this.recursoParaBaja.id}/baja?token=${encodeURIComponent(this.token)}`, { method: 'POST' })
+            this.modalBaja = false
+            await this.cargarRecursos()
+            this.mostrarFlash('ok', 'Recurso dado de baja.')
+          } finally {
+            this.guardando = false
+          }
+        },
+
+        cerrarSesion() { this.entidad = null; this.token = ''; this.tokenInput = ''; this.recursos = [] },
+
+        mostrarFlash(tipo, msg) {
+          this.flash = { tipo, msg }
+          setTimeout(() => this.flash = null, 4000)
+        },
+
+        colorEstado(estado) {
+          const map = {
+            Validado: 'bg-green-100 text-green-700',
+            Pendiente_alta: 'bg-yellow-100 text-yellow-700',
+            Pendiente_revision: 'bg-yellow-100 text-yellow-700',
+            Aviso1: 'bg-orange-100 text-orange-700',
+            Aviso2: 'bg-orange-100 text-orange-700',
+            AvisoUrgente: 'bg-red-100 text-red-700',
+            Caducado: 'bg-slate-100 text-slate-500',
+            Bloqueado: 'bg-slate-100 text-slate-500',
+          }
+          return map[estado] ?? 'bg-slate-100 text-slate-500'
+        },
+      }
+    }
+  </script>
 </body>
 </html>

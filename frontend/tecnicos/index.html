@@ -3,153 +3,294 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SSR-Sevilla — Healthcheck</title>
+  <title>SSR-Sevilla — Buscador de Servicios</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .card-expand { transition: all 0.2s ease; }
+    .chip { display: inline-block; padding: 2px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; margin: 2px; }
+  </style>
 </head>
-<body class="bg-gray-50 min-h-screen" x-data="healthcheck()">
+<body class="bg-slate-50 min-h-screen font-sans" x-data="buscador()" x-cloak>
 
-  <div class="max-w-2xl mx-auto p-6">
-    <h1 class="text-2xl font-bold text-gray-800 mb-1">SSR-Sevilla — Validación del Worker</h1>
-    <p class="text-gray-500 text-sm mb-6">Sprint 1 · Comprueba que la API responde correctamente</p>
+  <!-- Header -->
+  <header class="bg-[#1e3a5f] text-white shadow-lg">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">SSR-Sevilla</h1>
+        <p class="text-blue-200 text-xs">Sistema Satélite de Recursos · SAE Sevilla</p>
+      </div>
+      <div class="flex gap-3 text-xs text-blue-200">
+        <span x-show="stats.servicios"><span class="text-white font-bold" x-text="stats.servicios"></span> servicios</span>
+        <span x-show="stats.etiquetas"><span class="text-white font-bold" x-text="stats.etiquetas"></span> etiquetas</span>
+        <a href="../entidad/" class="bg-blue-700 hover:bg-blue-600 text-white px-3 py-1 rounded ml-2">Portal Entidades</a>
+        <a href="../coordinador/" class="bg-slate-600 hover:bg-slate-500 text-white px-3 py-1 rounded">Coordinador</a>
+      </div>
+    </div>
+  </header>
 
-    <!-- Configuracion del Worker -->
-    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
-      <label class="block text-sm font-medium text-gray-700 mb-1">URL del Worker</label>
-      <div class="flex gap-2">
+  <main class="max-w-5xl mx-auto px-4 py-8">
+
+    <!-- Buscador -->
+    <div class="mb-6">
+      <div class="relative">
         <input
-          type="url"
-          x-model="workerUrl"
-          class="flex-1 border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-          placeholder="http://localhost:8787"
+          type="search"
+          x-model="query"
+          @input.debounce.300ms="buscar()"
+          @keydown.escape="limpiar()"
+          placeholder="Busca por palabra clave: smartphone, whatsapp, autonomo, entrevista…"
+          class="w-full text-lg px-5 py-4 pr-12 rounded-xl border-2 border-slate-200 focus:border-blue-500 focus:outline-none shadow-sm bg-white"
+          autofocus
         >
+        <button x-show="query" @click="limpiar()" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xl">✕</button>
+        <div x-show="!query" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 text-xl">🔍</div>
+      </div>
+
+      <!-- Filtros por itinerario -->
+      <div class="flex flex-wrap gap-2 mt-3" x-show="itinerarios.length">
         <button
-          @click="runTests()"
-          :disabled="running"
-          class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
-        >
-          <span x-show="!running">Ejecutar tests</span>
-          <span x-show="running">Ejecutando...</span>
-        </button>
+          @click="filtroItinerario = ''"
+          :class="filtroItinerario === '' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'"
+          class="px-3 py-1 rounded-full text-xs font-medium border border-slate-200 transition-colors"
+        >Todos</button>
+        <template x-for="it in itinerarios" :key="it.nombre">
+          <button
+            @click="filtroItinerario = it.nombre"
+            :class="filtroItinerario === it.nombre ? colorItinerario(it.nombre, true) : 'bg-white text-slate-600 hover:bg-slate-100 border-slate-200'"
+            class="px-3 py-1 rounded-full text-xs font-medium border transition-colors"
+            x-text="it.nombre + ' (' + it.num_servicios + ')'"
+          ></button>
+        </template>
+      </div>
+    </div>
+
+    <!-- Spinner -->
+    <div x-show="cargando" class="text-center py-16">
+      <div class="inline-block w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+      <p class="text-slate-400 mt-3 text-sm">Buscando…</p>
+    </div>
+
+    <!-- Estado vacío (sin query) -->
+    <div x-show="!query && !cargando" class="text-center py-16">
+      <div class="text-7xl mb-4">🔎</div>
+      <h2 class="text-2xl font-bold text-slate-700 mb-2">¿Qué servicio necesitas hoy?</h2>
+      <p class="text-slate-400 mb-8 max-w-md mx-auto">Escribe una palabra clave de la atención y te mostramos el código SILA correcto con sus recursos disponibles.</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <template x-for="sug in sugerencias" :key="sug">
+          <button @click="query = sug; buscar()" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-4 py-2 rounded-full text-sm font-medium transition-colors" x-text="sug"></button>
+        </template>
+      </div>
+    </div>
+
+    <!-- Sin resultados -->
+    <div x-show="query && !cargando && resultados.length === 0" class="text-center py-16">
+      <div class="text-6xl mb-4">🤷</div>
+      <p class="text-slate-600 font-medium mb-1">No se encontró ningún servicio para "<span x-text="query" class="text-blue-600"></span>"</p>
+      <p class="text-slate-400 text-sm mb-6">Prueba con sinónimos o palabras más genéricas</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <template x-for="sug in sugerencias" :key="sug">
+          <button @click="query = sug; buscar()" class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1 rounded-full text-sm" x-text="sug"></button>
+        </template>
       </div>
     </div>
 
     <!-- Resultados -->
-    <div class="space-y-3">
-      <template x-for="test in tests" :key="test.id">
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2 mb-1">
-                <!-- Icono de estado -->
-                <span x-show="test.estado === 'pendiente'" class="text-gray-400 text-lg">○</span>
-                <span x-show="test.estado === 'corriendo'" class="text-amber-500 text-lg animate-pulse">◉</span>
-                <span x-show="test.estado === 'ok'"        class="text-green-500 text-lg">✓</span>
-                <span x-show="test.estado === 'error'"     class="text-red-500 text-lg">✗</span>
+    <div x-show="query && !cargando && resultadosFiltrados.length > 0">
+      <div class="flex items-center justify-between mb-4">
+        <p class="text-sm text-slate-500">
+          <span class="font-semibold text-slate-700" x-text="resultadosFiltrados.length"></span> resultado(s)
+          para "<span class="text-blue-600" x-text="query"></span>"
+          <span x-show="capaResolucion" class="ml-2 text-xs bg-slate-100 px-2 py-0.5 rounded" x-text="'vía ' + capaResolucion"></span>
+        </p>
+      </div>
 
-                <span class="font-medium text-gray-800 text-sm" x-text="test.nombre"></span>
+      <div class="space-y-3">
+        <template x-for="s in resultadosFiltrados" :key="s.id">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:shadow-md transition-shadow">
 
-                <span
-                  class="text-xs px-2 py-0.5 rounded-full font-mono"
-                  :class="{
-                    'bg-gray-100 text-gray-500': test.estado === 'pendiente',
-                    'bg-amber-100 text-amber-700': test.estado === 'corriendo',
-                    'bg-green-100 text-green-700': test.estado === 'ok',
-                    'bg-red-100 text-red-700': test.estado === 'error'
-                  }"
-                  x-text="test.estado"
-                ></span>
+            <!-- Cabecera de tarjeta (siempre visible) -->
+            <div class="p-5 cursor-pointer" @click="toggleDetalle(s)">
+              <div class="flex items-start gap-4">
+                <!-- Código SILA -->
+                <div class="flex-shrink-0 text-center">
+                  <div class="font-mono font-black text-2xl leading-none" :class="colorItinerario(s.itinerario, true).replace('bg-','text-').replace('-100','').replace('-700','-600')" x-text="s.codigo_sila"></div>
+                  <div class="text-xs text-slate-400 mt-1">código</div>
+                </div>
+
+                <div class="flex-1 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
+                    <h3 class="font-bold text-slate-800 text-base" x-text="s.nombre"></h3>
+                    <span class="chip text-xs" :class="colorItinerario(s.itinerario, false)" x-text="s.itinerario"></span>
+                    <span class="chip text-xs" :class="s.tipo === 'Especifico' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'" x-text="s.tipo"></span>
+                  </div>
+                  <p class="text-slate-500 text-sm line-clamp-2" x-text="s.definicion?.substring(0, 150) + (s.definicion?.length > 150 ? '…' : '')"></p>
+                </div>
+
+                <div class="flex-shrink-0 text-slate-300 text-lg" x-text="detalleAbierto === s.id ? '▲' : '▼'"></div>
               </div>
-              <code class="text-xs text-gray-400 block" x-text="'GET ' + test.ruta"></code>
             </div>
-            <span class="text-xs text-gray-400 whitespace-nowrap" x-show="test.ms" x-text="test.ms + 'ms'"></span>
-          </div>
 
-          <!-- Detalle del resultado -->
-          <div x-show="test.detalle" class="mt-3 pt-3 border-t border-gray-100">
-            <pre class="text-xs text-gray-600 bg-gray-50 rounded p-2 overflow-x-auto whitespace-pre-wrap break-words" x-text="test.detalle"></pre>
+            <!-- Detalle expandido -->
+            <div x-show="detalleAbierto === s.id" class="border-t border-slate-100 bg-slate-50">
+              <div x-show="!s._detalleCargado && !s._detalleCargando" class="p-5 text-center text-sm text-slate-400">
+                <div class="animate-pulse">Cargando detalle…</div>
+              </div>
+
+              <template x-if="s._detalleCargado">
+                <div class="p-5 space-y-4">
+
+                  <!-- Cuándo mecanizar -->
+                  <div x-show="s.cuando_mecanizar">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">Cuándo mecanizar</p>
+                    <p class="text-sm text-slate-600 bg-amber-50 border border-amber-100 rounded-lg px-4 py-2" x-text="s.cuando_mecanizar"></p>
+                  </div>
+
+                  <!-- Definición completa -->
+                  <div x-show="s.definicion">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">Definición</p>
+                    <p class="text-sm text-slate-600" x-text="s.definicion"></p>
+                  </div>
+
+                  <!-- Etiquetas -->
+                  <div x-show="s.etiquetas?.length">
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Etiquetas</p>
+                    <div class="flex flex-wrap gap-1">
+                      <template x-for="e in s.etiquetas" :key="e.termino">
+                        <span class="chip" :class="colorEtiqueta(e.categoria)" x-text="e.termino"></span>
+                      </template>
+                    </div>
+                  </div>
+
+                  <!-- Recursos -->
+                  <div>
+                    <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">
+                      Recursos disponibles
+                      <span class="normal-case font-normal" x-text="'(' + (s.recursos?.length ?? 0) + ')'"></span>
+                    </p>
+                    <div x-show="!s.recursos?.length" class="text-sm text-slate-400 italic">Sin recursos vinculados aún.</div>
+                    <div class="space-y-2">
+                      <template x-for="r in s.recursos" :key="r.id">
+                        <div class="bg-white rounded-lg border border-slate-200 px-4 py-3 flex items-start justify-between gap-3">
+                          <div>
+                            <p class="font-medium text-slate-700 text-sm" x-text="r.nombre"></p>
+                            <div class="flex flex-wrap gap-2 mt-1">
+                              <span class="text-xs text-slate-500" x-text="r.modalidad"></span>
+                              <span x-show="r.duracion_horas" class="text-xs text-slate-500" x-text="'· ' + r.duracion_horas + 'h'"></span>
+                              <span x-show="r.entidad" class="text-xs text-slate-400" x-text="'· ' + r.entidad"></span>
+                              <span class="text-xs font-medium" :class="r.gratuito ? 'text-green-600' : 'text-orange-500'" x-text="r.gratuito ? '✓ Gratuito' : 'De pago'"></span>
+                            </div>
+                            <p x-show="r.descripcion" class="text-xs text-slate-400 mt-1 line-clamp-2" x-text="r.descripcion"></p>
+                          </div>
+                          <a x-show="r.enlace_externo" :href="r.enlace_externo" target="_blank"
+                             class="flex-shrink-0 text-xs bg-blue-50 hover:bg-blue-100 text-blue-600 px-3 py-1 rounded-full border border-blue-200">
+                            Ver →
+                          </a>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+
+                </div>
+              </template>
+            </div>
+
           </div>
-        </div>
-      </template>
+        </template>
+      </div>
     </div>
 
-    <!-- Mensaje de exito -->
-    <div
-      x-show="todosOk"
-      class="mt-6 bg-green-50 border border-green-200 rounded-lg p-4 text-center"
-    >
-      <p class="text-green-800 font-semibold text-lg">🎉 ¡Todos los tests pasan!</p>
-      <p class="text-green-600 text-sm mt-1">El Worker está operativo y la base de datos responde correctamente.</p>
-    </div>
+  </main>
 
-    <p class="text-center text-xs text-gray-400 mt-8">
-      SSR-Sevilla · Sprint 1 · MIT License ·
-      <a href="https://github.com" class="underline hover:text-gray-600">GitHub</a>
-    </p>
-  </div>
+  <footer class="text-center text-xs text-slate-400 py-8 mt-4">
+    SSR-Sevilla · SAE Sevilla · MIT License ·
+    <a href="https://github.com/kurropl/ssr-sevilla" class="underline hover:text-slate-600" target="_blank">GitHub</a>
+  </footer>
 
   <script>
-    function healthcheck() {
-      return {
-        workerUrl: 'http://localhost:8787',
-        running: false,
-        tests: [
-          { id: 1, nombre: 'Info del servicio',               ruta: '/',                      estado: 'pendiente', detalle: '', ms: null },
-          { id: 2, nombre: 'Health check (DB conectada)',      ruta: '/health',                estado: 'pendiente', detalle: '', ms: null },
-          { id: 3, nombre: 'Listado de servicios',            ruta: '/api/servicios',         estado: 'pendiente', detalle: '', ms: null },
-          { id: 4, nombre: 'Búsqueda "smartphone" → 12C',     ruta: '/api/buscar?q=smartphone', estado: 'pendiente', detalle: '', ms: null },
-          { id: 5, nombre: 'Detalle del servicio 12C',        ruta: '/api/servicios/12C',     estado: 'pendiente', detalle: '', ms: null },
-        ],
+    const API = 'https://ssr-sevilla-api.saesevilla.workers.dev'
 
-        get todosOk() {
-          return this.tests.length > 0 && this.tests.every(t => t.estado === 'ok')
+    function buscador() {
+      return {
+        query: '',
+        cargando: false,
+        resultados: [],
+        capaResolucion: '',
+        filtroItinerario: '',
+        detalleAbierto: null,
+        itinerarios: [],
+        stats: {},
+        sugerencias: ['smartphone', 'whatsapp', 'autónomo', 'entrevista', 'cv', 'firma digital', 'brecha digital', 'joven'],
+
+        get resultadosFiltrados() {
+          if (!this.filtroItinerario) return this.resultados
+          return this.resultados.filter(r => r.itinerario === this.filtroItinerario)
         },
 
-        async runTests() {
-          this.running = true
-          const base = this.workerUrl.replace(/\/$/, '')
+        async init() {
+          const [its, svcs, ets] = await Promise.all([
+            fetch(`${API}/api/itinerarios`).then(r => r.json()).catch(() => []),
+            fetch(`${API}/api/servicios`).then(r => r.json()).catch(() => []),
+            fetch(`${API}/api/etiquetas`).then(r => r.json()).catch(() => []),
+          ])
+          this.itinerarios = its
+          this.stats = { servicios: svcs.length, etiquetas: ets.length }
+        },
 
-          // Reset
-          this.tests.forEach(t => { t.estado = 'pendiente'; t.detalle = ''; t.ms = null })
-
-          for (const test of this.tests) {
-            test.estado = 'corriendo'
-            const t0 = performance.now()
-            try {
-              const res = await fetch(base + test.ruta)
-              const ms = Math.round(performance.now() - t0)
-              test.ms = ms
-
-              if (!res.ok) {
-                test.estado = 'error'
-                test.detalle = `HTTP ${res.status} ${res.statusText}`
-                continue
-              }
-
-              const json = await res.json()
-
-              // Validaciones especificas por test
-              if (test.id === 4) {
-                const tiene12C = Array.isArray(json.resultados) &&
-                  json.resultados.some(r => r.codigo_sila === '12C')
-                test.estado = tiene12C ? 'ok' : 'error'
-                test.detalle = tiene12C
-                  ? `OK · ${json.num_resultados} resultado(s) · capa: ${json.capa_resolucion}`
-                  : 'FALLO: la búsqueda no devolvió el servicio 12C\n' + JSON.stringify(json, null, 2)
-              } else {
-                test.estado = 'ok'
-                test.detalle = JSON.stringify(json, null, 2).slice(0, 500) +
-                  (JSON.stringify(json).length > 500 ? '\n…(truncado)' : '')
-              }
-            } catch (err) {
-              test.ms = Math.round(performance.now() - t0)
-              test.estado = 'error'
-              test.detalle = err.message + '\n\n¿Está el Worker corriendo en ' + base + '?'
-            }
+        async buscar() {
+          const q = this.query.trim()
+          if (!q) { this.resultados = []; return }
+          this.cargando = true
+          this.detalleAbierto = null
+          try {
+            const data = await fetch(`${API}/api/buscar?q=${encodeURIComponent(q)}`).then(r => r.json())
+            this.resultados = data.resultados ?? []
+            this.capaResolucion = data.capa_resolucion
+          } catch {
+            this.resultados = []
+          } finally {
+            this.cargando = false
           }
+        },
 
-          this.running = false
-        }
+        async toggleDetalle(s) {
+          if (this.detalleAbierto === s.id) { this.detalleAbierto = null; return }
+          this.detalleAbierto = s.id
+          if (s._detalleCargado) return
+          s._detalleCargando = true
+          try {
+            const det = await fetch(`${API}/api/servicios/${s.codigo_sila}`).then(r => r.json())
+            Object.assign(s, det, { _detalleCargado: true, _detalleCargando: false })
+          } catch {
+            s._detalleCargando = false
+          }
+        },
+
+        limpiar() { this.query = ''; this.resultados = []; this.detalleAbierto = null },
+
+        colorItinerario(nombre, bg = true) {
+          const map = {
+            'Digital':        bg ? 'bg-blue-100 text-blue-700'   : 'border-blue-300 text-blue-700',
+            'Activacion':     bg ? 'bg-green-100 text-green-700' : 'border-green-300 text-green-700',
+            'Joven Garantia': bg ? 'bg-orange-100 text-orange-700' : 'border-orange-300 text-orange-700',
+            'Emprendimiento': bg ? 'bg-purple-100 text-purple-700' : 'border-purple-300 text-purple-700',
+            'Mujer':          bg ? 'bg-pink-100 text-pink-700'   : 'border-pink-300 text-pink-700',
+          }
+          return map[nombre] ?? (bg ? 'bg-slate-100 text-slate-600' : 'border-slate-300 text-slate-600')
+        },
+
+        colorEtiqueta(categoria) {
+          const map = {
+            'Tecnologia': 'bg-blue-100 text-blue-700',
+            'Colectivo':  'bg-orange-100 text-orange-700',
+            'Sector':     'bg-teal-100 text-teal-700',
+            'Necesidad':  'bg-red-100 text-red-700',
+            'Habilidad':  'bg-indigo-100 text-indigo-700',
+            'General':    'bg-slate-100 text-slate-600',
+          }
+          return map[categoria] ?? 'bg-slate-100 text-slate-600'
+        },
       }
     }
   </script>
