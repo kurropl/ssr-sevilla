@@ -1,0 +1,22 @@
+{
+  "name": "ssr-sevilla-worker",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create ssr-sevilla-db",
+    "db:schema:local": "wrangler d1 execute ssr-sevilla-db --local --file=../seed/schema.sql",
+    "db:schema:remote": "wrangler d1 execute ssr-sevilla-db --remote --file=../seed/schema.sql",
+    "db:seed:local": "wrangler d1 execute ssr-sevilla-db --local --file=../seed/seed-data.sql",
+    "db:seed:remote": "wrangler d1 execute ssr-sevilla-db --remote --file=../seed/seed-data.sql"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.5.0",
+    "wrangler": "^3.90.0"
+  }
+}

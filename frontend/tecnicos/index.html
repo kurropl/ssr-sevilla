@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSR-Sevilla — Healthcheck</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen" x-data="healthcheck()">
+
+  <div class="max-w-2xl mx-auto p-6">
+    <h1 class="text-2xl font-bold text-gray-800 mb-1">SSR-Sevilla — Validación del Worker</h1>
+    <p class="text-gray-500 text-sm mb-6">Sprint 1 · Comprueba que la API responde correctamente</p>
+
+    <!-- Configuracion del Worker -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
+      <label class="block text-sm font-medium text-gray-700 mb-1">URL del Worker</label>
+      <div class="flex gap-2">
+        <input
+          type="url"
+          x-model="workerUrl"
+          class="flex-1 border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+          placeholder="http://localhost:8787"
+        >
+        <button
+          @click="runTests()"
+          :disabled="running"
+          class="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded text-sm font-medium transition-colors"
+        >
+          <span x-show="!running">Ejecutar tests</span>
+          <span x-show="running">Ejecutando...</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Resultados -->
+    <div class="space-y-3">
+      <template x-for="test in tests" :key="test.id">
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-1">
+                <!-- Icono de estado -->
+                <span x-show="test.estado === 'pendiente'" class="text-gray-400 text-lg">○</span>
+                <span x-show="test.estado === 'corriendo'" class="text-amber-500 text-lg animate-pulse">◉</span>
+                <span x-show="test.estado === 'ok'"        class="text-green-500 text-lg">✓</span>
+                <span x-show="test.estado === 'error'"     class="text-red-500 text-lg">✗</span>
+
+                <span class="font-medium text-gray-800 text-sm" x-text="test.nombre"></span>
+
+                <span
+                  class="text-xs px-2 py-0.5 rounded-full font-mono"
+                  :class="{
+                    'bg-gray-100 text-gray-500': test.estado === 'pendiente',
+                    'bg-amber-100 text-amber-700': test.estado === 'corriendo',
+                    'bg-green-100 text-green-700': test.estado === 'ok',
+                    'bg-red-100 text-red-700': test.estado === 'error'
+                  }"
+                  x-text="test.estado"
+                ></span>
+              </div>
+              <code class="text-xs text-gray-400 block" x-text="'GET ' + test.ruta"></code>
+            </div>
+            <span class="text-xs text-gray-400 whitespace-nowrap" x-show="test.ms" x-text="test.ms + 'ms'"></span>
+          </div>
+
+          <!-- Detalle del resultado -->
+          <div x-show="test.detalle" class="mt-3 pt-3 border-t border-gray-100">
+            <pre class="text-xs text-gray-600 bg-gray-50 rounded p-2 overflow-x-auto whitespace-pre-wrap break-words" x-text="test.detalle"></pre>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Mensaje de exito -->
+    <div
+      x-show="todosOk"
+      class="mt-6 bg-green-50 border border-green-200 rounded-lg p-4 text-center"
+    >
+      <p class="text-green-800 font-semibold text-lg">🎉 ¡Todos los tests pasan!</p>
+      <p class="text-green-600 text-sm mt-1">El Worker está operativo y la base de datos responde correctamente.</p>
+    </div>
+
+    <p class="text-center text-xs text-gray-400 mt-8">
+      SSR-Sevilla · Sprint 1 · MIT License ·
+      <a href="https://github.com" class="underline hover:text-gray-600">GitHub</a>
+    </p>
+  </div>
+
+  <script>
+    function healthcheck() {
+      return {
+        workerUrl: 'http://localhost:8787',
+        running: false,
+        tests: [
+          { id: 1, nombre: 'Info del servicio',               ruta: '/',                      estado: 'pendiente', detalle: '', ms: null },
+          { id: 2, nombre: 'Health check (DB conectada)',      ruta: '/health',                estado: 'pendiente', detalle: '', ms: null },
+          { id: 3, nombre: 'Listado de servicios',            ruta: '/api/servicios',         estado: 'pendiente', detalle: '', ms: null },
+          { id: 4, nombre: 'Búsqueda "smartphone" → 12C',     ruta: '/api/buscar?q=smartphone', estado: 'pendiente', detalle: '', ms: null },
+          { id: 5, nombre: 'Detalle del servicio 12C',        ruta: '/api/servicios/12C',     estado: 'pendiente', detalle: '', ms: null },
+        ],
+
+        get todosOk() {
+          return this.tests.length > 0 && this.tests.every(t => t.estado === 'ok')
+        },
+
+        async runTests() {
+          this.running = true
+          const base = this.workerUrl.replace(/\/$/, '')
+
+          // Reset
+          this.tests.forEach(t => { t.estado = 'pendiente'; t.detalle = ''; t.ms = null })
+
+          for (const test of this.tests) {
+            test.estado = 'corriendo'
+            const t0 = performance.now()
+            try {
+              const res = await fetch(base + test.ruta)
+              const ms = Math.round(performance.now() - t0)
+              test.ms = ms
+
+              if (!res.ok) {
+                test.estado = 'error'
+                test.detalle = `HTTP ${res.status} ${res.statusText}`
+                continue
+              }
+
+              const json = await res.json()
+
+              // Validaciones especificas por test
+              if (test.id === 4) {
+                const tiene12C = Array.isArray(json.resultados) &&
+                  json.resultados.some(r => r.codigo_sila === '12C')
+                test.estado = tiene12C ? 'ok' : 'error'
+                test.detalle = tiene12C
+                  ? `OK · ${json.num_resultados} resultado(s) · capa: ${json.capa_resolucion}`
+                  : 'FALLO: la búsqueda no devolvió el servicio 12C\n' + JSON.stringify(json, null, 2)
+              } else {
+                test.estado = 'ok'
+                test.detalle = JSON.stringify(json, null, 2).slice(0, 500) +
+                  (JSON.stringify(json).length > 500 ? '\n…(truncado)' : '')
+              }
+            } catch (err) {
+              test.ms = Math.round(performance.now() - t0)
+              test.estado = 'error'
+              test.detalle = err.message + '\n\n¿Está el Worker corriendo en ' + base + '?'
+            }
+          }
+
+          this.running = false
+        }
+      }
+    }
+  </script>
+</body>
+</html>

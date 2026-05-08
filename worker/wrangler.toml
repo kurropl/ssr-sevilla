@@ -1,0 +1,16 @@
+name = "ssr-sevilla-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ssr-sevilla-db"
+database_id = "a7459d08-aa73-41b8-bb06-f48d76ef5ae1"
+
+[vars]
+ENVIRONMENT = "development"
+ALLOWED_ORIGINS = "^https://.*\\.github\\.io$,^https://.*\\.pages\\.dev$,^http://localhost:\\d+$"
